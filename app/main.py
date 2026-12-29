@@ -23,7 +23,7 @@ app = FastAPI(
     version="0.1.0",
     description="Reads alarms, the last 30 minutes of logs and traces, proposes up to three causes with evidence, "
                 "keeps a timeline, and drafts a postmortem. It is read-only: every action needs a commander decision. "
-                "A LangGraph workflow holds the approval gate. PRD: PRD-CH44-INCIDENT-RESPONSE-COPILOT.",
+                "A LangGraph workflow holds the approval gate.",
 )
 
 

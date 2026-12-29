@@ -5,8 +5,6 @@ of logs and traces, proposes up to three likely causes with the evidence for eac
 order, and drafts a postmortem. It cannot act: each proposed action needs a commander decision, and the
 decision is only recorded. The workflow is a LangGraph graph with that approval gate. All incidents are synthetic.
 
-PRD: [PRD-CH44-INCIDENT-RESPONSE-COPILOT](../../../PRDs/PRD-CH44-INCIDENT-RESPONSE-COPILOT.md)
-
 ## Architecture
 
 ```
@@ -56,6 +54,61 @@ Roles: `sre-responder` (read, timeline, analyse), `incident-commander` (read, an
 | `analysis.run` | analyse | workflow up to the approval gate |
 | `postmortem.draft` | postmortem | postmortem draft |
 
+## Architecture and flow diagrams
+
+Short forms are below. Full versions are in `docs/`.
+
+```mermaid
+flowchart LR
+    Client["HTTP client"] --> API["app/main.py routes"]
+    Host["MCP host"] --> MCP["app/mcp_server.py tools"]
+    API --> Copilot["app/agent.py IncidentCopilot"]
+    MCP --> Copilot
+    Copilot --> Tools["app/tools.py evidence and decisions"]
+    Tools --> Store["app/store.py Store"]
+```
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as app/main.py
+    participant G as IncidentCopilot
+    participant S as Store
+    C->>API: POST /v1/incidents/{id}/analysis
+    API->>G: run(role, incident_id)
+    G->>S: read evidence and events
+    G-->>API: causes, timeline, awaiting_commander_decision
+    API-->>C: 201 AnalysisOut
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> gather
+    gather --> analyse
+    analyse --> timeline
+    timeline --> gate
+    gate --> await: no decision
+    gate --> record: decision present
+    await --> [*]
+    record --> [*]
+```
+
+```mermaid
+sequenceDiagram
+    participant Host as MCP host
+    participant Srv as app/mcp_server.py
+    participant G as IncidentCopilot
+    Host->>Srv: analysis.run (role, incident_id)
+    Srv->>G: run(role, incident_id), needs analyse
+    G-->>Srv: state at the approval gate
+    Srv-->>Host: status awaiting_commander_decision
+```
+
+- [Architecture](docs/architecture.md)
+- [Request flow](docs/request-flow.md)
+- [Agentic flow](docs/agentic-flow.md)
+- [MCP and agent invocations](docs/mcp-agent-invocations.md)
+
 ## Run with Docker Compose
 
 ```
@@ -64,7 +117,7 @@ curl -H 'X-Role: auditor' http://localhost:19044/v1/replay/score
 curl -X POST -H 'X-Role: sre-responder' http://localhost:19044/v1/incidents/INC-001/analysis
 ```
 
-Postgres (pgvector image; this PRD needs no vector columns) listens on port 25044. The demo database
+Postgres (pgvector image; no vector columns are needed) listens on port 25044. The demo database
 password in `docker-compose.yml` is local only.
 
 ## Tests
@@ -76,7 +129,7 @@ python -m pytest -q tests/unit --cov=app --cov-report=term
 Measured: **33 passed**. Line coverage of `app/`: **88%** overall; **90%** excluding `app/aws.py`
 (AWS adapters, excluded by convention; `copilot_role_policy` is tested).
 
-PRD acceptance criteria covered by tests:
+Acceptance criteria covered by tests:
 - on 15 replayed incidents the true cause is in the top three for at least 70% (`test_replay_of_fifteen_incidents_has_true_cause_in_top_three_at_least_70_percent`).
   These incidents are synthetic and were written with clear signals, so this checks the code path, not real-world accuracy.
 - copilot has no write permission (`test_copilot_policy_document_has_no_write_action`)
@@ -95,6 +148,6 @@ PRD acceptance criteria covered by tests:
 ## Not exercised
 
 - `app/aws.py`: CloudWatch alarms, CloudWatch Logs and X-Ray are not called by tests (no AWS credentials); the offline evidence is the synthetic replay.
-- AWS Systems Manager Incident Manager (timeline), Amazon DynamoDB (timeline store), AWS Lambda (read tools) and Amazon Bedrock (analysis) are named in the PRD but not called in code.
+- AWS Systems Manager Incident Manager (timeline), Amazon DynamoDB (timeline store), AWS Lambda (read tools) and Amazon Bedrock (analysis) are not called in code.
 - The analyser is rule-based, so the replay score says nothing about accuracy on real incidents.
-- Replays of live incidents and the postmortem review by people (PRD acceptance on real data).
+- Replays of live incidents and the postmortem review by people (acceptance on real data).
